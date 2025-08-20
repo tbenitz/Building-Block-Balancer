@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Physics-Based Puzzle — Stack & Collapse (Matter.js)</title>
+<style>
+  :root{
+    --bg:#0b0f1a; --panel:#101626; --ink:#e7ecf4; --muted:#9aa4b2; --accent:#4fa3ff; --ok:#38d39f; --warn:#ffb02e; --bad:#ff5d6c;
+    --ring:rgba(79,163,255,.35);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);font:600 14px/1.3 system-ui,Segoe UI,Inter,Arial,sans-serif;display:flex;flex-direction:column}
+  header{display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:10px 14px;background:linear-gradient(180deg,#0d1324,#0a0f1e);border-bottom:1px solid #11182b;position:relative;z-index:2}
+  h1{margin:0;font-size:16px;letter-spacing:.3px;color:#dbe7ff}
+  .controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .group{display:flex;gap:6px;align-items:center;background:var(--panel);padding:6px 8px;border:1px solid #1a2442;border-radius:12px;box-shadow:0 0 0 1px rgba(255,255,255,.02) inset}
+  .group label{color:var(--muted);font-weight:600;font-size:12px}
+  select, input[type="number"], input[type="range"]{appearance:none;background:#0d1426;color:var(--ink);border:1px solid #223055;border-radius:10px;padding:6px 8px;outline:none;min-width:70px}
+  input[type="range"]{height:6px;border-radius:999px;padding:0}
+  button{cursor:pointer;background:#122042;color:var(--ink);border:1px solid #223055;border-radius:12px;padding:8px 12px;font-weight:700;letter-spacing:.2px}
+  button:hover{box-shadow:0 0 0 3px var(--ring)}
+  button.primary{background:linear-gradient(180deg,#215ad8,#1c48aa);border-color:#2b62e0}
+  button.good{background:linear-gradient(180deg,#1e9b6b,#157e56);border-color:#1aa56f}
+  button.warn{background:linear-gradient(180deg,#ffb454,#ff9f35);border-color:#ffb454;color:#1a1205}
+  button.danger{background:linear-gradient(180deg,#ff6a7a,#e14959);border-color:#ff6a7a}
+  .hud{position:fixed;right:10px;top:64px;background:var(--panel);border:1px solid #1a2442;border-radius:14px;padding:10px 12px;min-width:180px;z-index:2;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+  .hud .row{display:flex;justify-content:space-between;margin:2px 0;color:#cfe1ff}
+  .hud .tag{color:var(--muted)}
+  #wrap{position:relative;flex:1;min-height:0}
+  #world{position:absolute;inset:0;background:
+    radial-gradient(1200px 600px at 80% -20%,rgba(79,163,255,.08),transparent 60%),
+    radial-gradient(900px 500px at 10% -10%,rgba(56,211,159,.08),transparent 60%),
+    linear-gradient(180deg,#0a0f1e,#0b0f1a)}
+  #goalLine{position:absolute;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,rgba(56,211,159,.9),transparent);mix-blend:screen;pointer-events:none}
+  .heightLabel{position:absolute;right:10px;transform:translateY(-50%);padding:2px 6px;border-radius:8px;background:#071020;border:1px solid #15305a;font-size:12px;color:#cfe1ff}
+  .banner{position:fixed;inset:0;display:none;place-items:center;background:rgba(0,0,0,.35);backdrop-filter:blur(2px);z-index:4}
+  .banner .card{background:var(--panel);border:1px solid #1a2442;border-radius:16px;padding:18px 22px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+  .banner h2{margin:0 0 6px 0}
+  .legend{position:absolute;left:8px;top:64px;color:var(--muted);font-weight:600;background:rgba(16,22,38,.75);border:1px solid #1a2442;padding:8px 10px;border-radius:12px;z-index:2}
+  .legend kbd{background:#0e172c;border:1px solid #20345a;border-radius:6px;padding:1px 6px;font-weight:700;color:#dfe9ff}
+  .ghost{position:absolute;border:2px dashed rgba(223,233,255,.5);border-radius:6px;pointer-events:none;mix-blend:screen}
+  .shake{animation:shake .25s linear infinite}
+  @keyframes shake{
+    0%{transform:translate(0,0)}
+    25%{transform:translate(2px,1px)}
+    50%{transform:translate(-2px,-1px)}
+    75%{transform:translate(1px,-2px)}
+    100%{transform:translate(-1px,2px)}
+  }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Stack & Collapse — Physics Puzzle</h1>
+    <div class="controls">
+      <div class="group">
+        <label>Shape</label>
+        <select id="shape">
+          <option value="box">Box</option>
+          <option value="wide">Wide Box</option>
+          <option value="tall">Tall Box</option>
+          <option value="triangle">Triangle</option>
+          <option value="t">T-Block</option>
+          <option value="l">L-Block</option>
+          <option value="plus">Plus</option>
+          <option value="circle">Circle</option>
+        </select>
+        <label>Angle</label>
+        <input id="angle" type="range" min="-90" max="90" step="5" value="0" />
+      </div>
+      <div class="group">
+        <label>Blocks</label>
+        <input id="budget" type="number" min="1" max="200" value="25" />
+        <label>Wind</label>
+        <input id="wind" type="range" min="-1" max="1" step="0.05" value="0" />
+      </div>
+      <div class="group">
+        <label>Goal (px)</label>
+        <input id="goal" type="number" min="100" max="2000" value="420" />
+        <label>Slow-mo</label>
+        <input id="timescale" type="range" min="0.2" max="1" step="0.05" value="1" />
+      </div>
+      <div class="group">
+        <label>Auto</label>
+        <input id="auto" type="checkbox" />
+        <label>Delay (s)</label>
+        <input id="autoDelay" type="number" min="0.3" max="10" step="0.1" value="1.2" style="width:72px"/>
+      </div>
+      <div class="group">
+        <button id="spawn" class="primary">Spawn</button>
+        <button id="drop" class="good">Drop</button>
+        <button id="undo">Undo</button>
+        <button id="reset" class="warn">Reset</button>
+        <button id="collapse" class="danger">Collapse!</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="wrap">
+    <div id="world"></div>
+    <div id="goalLine"></div>
+    <div id="heightBadge" class="heightLabel">0 px</div>
+    <div class="legend">
+      <div>Rotate: <kbd>Q</kbd>/<kbd>E</kbd> or slider</div>
+      <div>Drop: <kbd>Space</kbd> • Undo: <kbd>Z</kbd></div>
+      <div>Move Preview: mouse / touch</div>
+    </div>
+    <div id="ghost" class="ghost" style="display:none"></div>
+    <div id="banner" class="banner">
+      <div class="card">
+        <h2 id="bannerTitle">You Win!</h2>
+        <div id="bannerSub" style="color:var(--muted);margin-bottom:12px"></div>
+        <button id="ok" class="primary">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="hud">
+    <div class="row"><span class="tag">Blocks used</span><span id="used">0</span></div>
+    <div class="row"><span class="tag">Max height</span><span id="height">0 px</span></div>
+    <div class="row"><span class="tag">Stable?</span><span id="stable">—</span></div>
+    <div class="row"><span class="tag">Bodies</span><span id="bodies">—</span></div>
+    <div class="row"><span class="tag">FPS</span><span id="fps">—</span></div>
+  </div>
+
+  <!-- Matter.js from CDN (kept separate for readability). If you need offline use, replace this tag by pasting matter.min.js inside a <script> block. -->
+  <script defer src="https://cdn.jsdelivr.net/npm/matter-js@0.19.0/build/matter.min.js"></script>
+
+  <script>
+  (function(){
+    // Wait for Matter to arrive even if defer/load order varies.
+    function bootWhenReady(){
+      if (!window.Matter){ return setTimeout(bootWhenReady, 20); }
+      boot();
+    }
+    bootWhenReady();
+
+    function boot(){
+      const {Engine, Render, Runner, World, Bodies, Body, Composite, Composites, Events, Vertices, Bounds} = Matter;
+
+      // Canvas / Render
+      const wrap = document.getElementById('world');
+      const render = Render.create({
+        element: wrap,
+        engine: null, // set after engine create
+        options:{
+          width: wrap.clientWidth,
+          height: wrap.clientHeight,
+          background: 'transparent',
+          wireframes: false,
+          pixelRatio: Math.min(window.devicePixelRatio || 1, 2)
+        }
+      });
+
+      // Engine
+      const engine = Engine.create({
+        gravity: {x: 0, y: 1}
+      });
+      render.engine = engine;
+      const world = engine.world;
+
+      // Runner
+      const runner = Runner.create();
+
+      // Globals / state
+      const state = {
+        blocks: [],
+        preview: null,
+        previewSpec: null,
+        used: 0,
+        goalPx: 420,
+        dragging: false,
+        autoTimer: null,
+        collapsing: false,
+        lastFrameTime: performance.now(),
+        fps: 0
+      };
+
+      // UI refs
+      const elShape = document.getElementById('shape');
+      const elAngle = document.getElementById('angle');
+      const elBudget = document.getElementById('budget');
+      const elWind = document.getElementById('wind');
+      const elGoal = document.getElementById('goal');
+      const elTimescale = document.getElementById('timescale');
+      const elAuto = document.getElementById('auto');
+      const elAutoDelay = document.getElementById('autoDelay');
+      const elSpawn = document.getElementById('spawn');
+      const elDrop = document.getElementById('drop');
+      const elUndo = document.getElementById('undo');
+      const elReset = document.getElementById('reset');
+      const elCollapse = document.getElementById('collapse');
+      const elUsed = document.getElementById('used');
+      const elHeight = document.getElementById('height');
+      const elStable = document.getElementById('stable');
+      const elBodies = document.getElementById('bodies');
+      const elFPS = document.getElementById('fps');
+      const elGoalLine = document.getElementById('goalLine');
+      const elHeightBadge = document.getElementById('heightBadge');
+      const banner = document.getElementById('banner');
+      const bannerTitle = document.getElementById('bannerTitle');
+      const bannerSub = document.getElementById('bannerSub');
+      const bannerOk = document.getElementById('ok');
+      const ghostEl = document.getElementById('ghost');
+
+      // Build world boundaries
+      const bounds = {
+        floor: null, left: null, right: null
+      };
+      function makeBounds(){
+        const W = render.options.width, H = render.options.height;
+        const thick = 200;
+        if (bounds.floor) World.remove(world, [bounds.floor, bounds.left, bounds.right]);
+        bounds.floor = Bodies.rectangle(W/2, H+thick/2-2, W+thick*2, thick, {isStatic:true, friction:1, restitution:0.0, render:{fillStyle:'#0e162a'}});
+        bounds.left  = Bodies.rectangle(-thick/2, H/2, thick, H*2, {isStatic:true, render:{fillStyle:'#0e162a'}});
+        bounds.right = Bodies.rectangle(W+thick/2, H/2, thick, H*2, {isStatic:true, render:{fillStyle:'#0e162a'}});
+        World.add(world, [bounds.floor, bounds.left, bounds.right]);
+      }
+
+      // Ground platform (slightly sticky to reduce sliding)
+      let platform = Bodies.rectangle(0,0,0,0);
+      function makePlatform(){
+        const W = render.options.width, H = render.options.height;
+        if (platform) World.remove(world, platform);
+        platform = Bodies.rectangle(W/2, H-24, Math.min(640, Math.max(280, W*0.7)), 18, {
+          isStatic:true, friction:1, restitution:0,
+          chamfer: {radius: 6},
+          render:{ fillStyle:'#16223f', strokeStyle:'#2a3c6e', lineWidth:2 }
+        });
+        World.add(world, platform);
+      }
+
+      // Goal line UI
+      function updateGoalLine(){
+        const H = render.options.height;
+        state.goalPx = clamp(+elGoal.value || 420, 80, 2000);
+        const y = Math.max(40, H - state.goalPx);
+        elGoalLine.style.top = `${y}px`;
+        elHeightBadge.style.top = `${y}px`;
+      }
+
+      // Utility
+      const clamp = (n,min,max)=>Math.max(min,Math.min(max,n));
+      function rand(min, max){ return Math.random()*(max-min)+min; }
+
+      // Spawn preview
+      let pointer = {x: render.options.width/2, y: render.options.height*0.25};
+      function showGhost(w,h,radius,angle){
+        ghostEl.style.display='block';
+        const cos = Math.abs(Math.cos(angle)), sin = Math.abs(Math.sin(angle));
+        const rotatedW = radius ? radius*2 : (w*cos + h*sin);
+        const rotatedH = radius ? radius*2 : (w*sin + h*cos);
+        ghostEl.style.width = `${rotatedW}px`;
+        ghostEl.style.height = `${rotatedH}px`;
+        ghostEl.style.left = `${pointer.x - rotatedW/2}px`;
+        ghostEl.style.top = `${pointer.y - rotatedH/2}px`;
+        ghostEl.style.transform = `rotate(${angle}rad)`;
+      }
+
+      // Shape factory (compound parts for T/L/+)
+      function makeBody(shape, x, y, angleRad){
+        const C = '#4fa3ff', C2='#5ad0a8', C3='#ffb454';
+        const common = {friction: 0.9, frictionStatic: 1.0, frictionAir: 0.009, restitution: 0.03};
+        const thick = 24;
+        switch(shape){
+          case 'box': {
+            const w=80,h=60;
+            const b = Bodies.rectangle(x,y,w,h,{...common, render:{fillStyle:C}});
+            Body.rotate(b, angleRad);
+            return b;
+          }
+          case 'wide':{
+            const w=120,h=40;
+            const b = Bodies.rectangle(x,y,w,h,{...common, render:{fillStyle:C}});
+            Body.rotate(b, angleRad);
+            return b;
+          }
+          case 'tall':{
+            const w=52,h=100;
+            const b = Bodies.rectangle(x,y,w,h,{...common, render:{fillStyle:C}});
+            Body.rotate(b, angleRad);
+            return b;
+          }
+          case 'triangle':{
+            const w=90,h=70;
+            const verts = Vertices.fromPath(`0 0  ${w} 0  ${w/2} ${h}`);
+            const center = {x: x, y: y};
+            const tri = Bodies.fromVertices(x,y,[verts],{...common, render:{fillStyle:C3}}, true);
+            Body.rotate(tri, angleRad);
+            return tri;
+          }
+          case 'circle':{
+            const r=36;
+            return Bodies.circle(x,y,r,{...common, render:{fillStyle:'#9d7dff'}});
+          }
+          case 't':{
+            // T-block: vertical + horizontal bar
+            const vert = Bodies.rectangle(x, y-20, thick, thick*3, {...common, render:{fillStyle:C2}});
+            const horiz= Bodies.rectangle(x, y-20 - thick, thick*3, thick, {...common, render:{fillStyle:C2}});
+            const body = Body.create({parts:[vert,horiz], ...common});
+            Body.rotate(body, angleRad);
+            return body;
+          }
+          case 'l':{
+            const a = Bodies.rectangle(x- thick/2, y- thick, thick*2, thick, {...common, render:{fillStyle:'#ff6a7a'}});
+            const b = Bodies.rectangle(x- thick, y- thick, thick, thick*2, {...common, render:{fillStyle:'#ff6a7a'}});
+            const body = Body.create({parts:[a,b], ...common});
+            Body.rotate(body, angleRad);
+            return body;
+          }
+          case 'plus':{
+            const v = Bodies.rectangle(x, y, thick, thick*3, {...common, render:{fillStyle:'#ffd166'}});
+            const h = Bodies.rectangle(x, y, thick*3, thick, {...common, render:{fillStyle:'#ffd166'}});
+            const body = Body.create({parts:[v,h], ...common});
+            Body.rotate(body, angleRad);
+            return body;
+          }
+        }
+      }
+
+      // Preview object spec
+      function getPreviewSpec(){
+        const shape = elShape.value;
+        const angleRad = (+elAngle.value||0) * Math.PI/180;
+        // approximate sizes for ghost
+        if (shape === 'circle') return {shape, w:72, h:72, r:36, angleRad};
+        if (shape === 'triangle') return {shape, w:90, h:70, r:null, angleRad};
+        if (shape === 'wide') return {shape, w:120, h:40, r:null, angleRad};
+        if (shape === 'tall') return {shape, w:52, h:100, r:null, angleRad};
+        if (shape === 'box') return {shape, w:80, h:60, r:null, angleRad};
+        return {shape, w:72, h:72, r:null, angleRad};
+      }
+
+      function spawnPreview(){
+        if (state.preview){
+          World.remove(world, state.preview);
+          state.preview = null;
+        }
+        const spec = getPreviewSpec();
+        state.previewSpec = spec;
+        showGhost(spec.w, spec.h, spec.r, spec.angleRad);
+      }
+
+      function dropBlock(){
+        if (!state.previewSpec) return;
+        const remaining = (+elBudget.value||0) - state.used;
+        if (remaining <= 0) { flashBanner('Out of blocks', 'Increase the block budget or undo.'); return; }
+        const {shape, angleRad} = state.previewSpec;
+        const b = makeBody(shape, pointer.x, pointer.y, angleRad);
+        World.add(world, b);
+        state.blocks.push(b);
+        state.used++;
+        elUsed.textContent = state.used;
+        // immediately spawn next preview
+        spawnPreview();
+      }
+
+      function undo(){
+        const b = state.blocks.pop();
+        if (!b) return;
+        try{ World.remove(world, b);}catch(e){}
+        state.used = Math.max(0, state.used-1);
+        elUsed.textContent = state.used;
+      }
+
+      function resetWorld(){
+        // remove all dynamic bodies
+        const all = Composite.allBodies(world).filter(b=>!b.isStatic);
+        World.remove(world, all);
+        state.blocks.length = 0;
+        state.used = 0;
+        elUsed.textContent = '0';
+        state.collapsing = false;
+        wrap.classList.remove('shake');
+        engine.timing.timeScale = 1;
+        elTimescale.value = 1;
+        spawnPreview();
+      }
+
+      function doCollapse(){
+        if (state.collapsing) return;
+        state.collapsing = true;
+        wrap.classList.add('shake');
+        engine.timing.timeScale = 0.25;
+        const bodies = Composite.allBodies(world).filter(b=>!b.isStatic);
+        bodies.forEach(b=>{
+          const m = b.mass;
+          Body.applyForce(b, b.position, {x: rand(-0.02,0.02)*m, y: rand(-0.03,-0.01)*m});
+          Body.setAngularVelocity(b, rand(-0.6,0.6));
+        });
+        setTimeout(()=>{
+          wrap.classList.remove('shake');
+          engine.timing.timeScale = +elTimescale.value || 1;
+          state.collapsing = false;
+        }, 3500);
+      }
+
+      // Stability check & height
+      function updateStats(){
+        const bodies = Composite.allBodies(world).filter(b=>!b.isStatic);
+        elBodies.textContent = bodies.length;
+        // height: highest top among bodies
+        let top = render.options.height;
+        bodies.forEach(b=>{
+          const bb = Bounds.create(b.vertices);
+          top = Math.min(top, bb.min.y);
+        });
+        const H = render.options.height;
+        const maxHeight = Math.max(0, H - top);
+        elHeight.textContent = Math.round(maxHeight) + ' px';
+
+        // badge track
+        const goalTop = Math.max(40, H - state.goalPx);
+        elHeightBadge.textContent = Math.round(state.goalPx) + ' px';
+        elHeightBadge.style.top = `${goalTop}px`;
+
+        // win?
+        if (maxHeight >= state.goalPx){
+          flashBanner('Goal reached!', `You stacked to ${Math.round(maxHeight)} px using ${state.used} block(s).`);
+          // increase goal slightly to keep it fun
+          elGoal.value = Math.min(2000, Math.round(state.goalPx + 80));
+          updateGoalLine();
+        }
+
+        // stability: low avg velocity = stable
+        let v = 0;
+        for (const b of bodies){ v += Math.hypot(b.velocity.x, b.velocity.y); }
+        const avgV = bodies.length? v / bodies.length : 0;
+        elStable.textContent = avgV < 0.15 ? 'Yes' : (avgV < 0.5 ? 'Marginal' : 'No');
+        elStable.style.color = avgV < 0.15 ? 'var(--ok)' : (avgV < 0.5 ? 'var(--warn)' : 'var(--bad)');
+
+        // fps (simple)
+        const now = performance.now();
+        const dt = now - state.lastFrameTime;
+        state.lastFrameTime = now;
+        state.fps = 1000 / dt;
+        elFPS.textContent = Math.round(state.fps);
+      }
+
+      function flashBanner(title, sub){
+        bannerTitle.textContent = title;
+        bannerSub.textContent = sub || '';
+        banner.style.display = 'grid';
+      }
+      bannerOk.onclick = ()=> banner.style.display = 'none';
+
+      // Mouse / touch move = preview position
+      function setPointerFromEvent(e){
+        const rect = wrap.getBoundingClientRect();
+        const x = (e.touches? e.touches[0].clientX : e.clientX) - rect.left;
+        const y = (e.touches? e.touches[0].clientY : e.clientY) - rect.top;
+        pointer.x = clamp(x, 40, render.options.width-40);
+        pointer.y = clamp(y, 40, render.options.height-60);
+        // ghost follow
+        if (state.previewSpec) showGhost(state.previewSpec.w, state.previewSpec.h, state.previewSpec.r, state.previewSpec.angleRad);
+      }
+      wrap.addEventListener('mousemove', setPointerFromEvent);
+      wrap.addEventListener('touchmove', setPointerFromEvent, {passive:false});
+      wrap.addEventListener('touchstart', setPointerFromEvent, {passive:false});
+
+      // Keyboard
+      window.addEventListener('keydown', (e)=>{
+        if (e.code === 'Space'){ e.preventDefault(); dropBlock(); }
+        else if (e.key === 'q' || e.key === 'Q'){ elAngle.value = (+elAngle.value||0) - 5; spawnPreview(); }
+        else if (e.key === 'e' || e.key === 'E'){ elAngle.value = (+elAngle.value||0) + 5; spawnPreview(); }
+        else if (e.key === 'z' || e.key === 'Z'){ undo(); }
+      });
+
+      // Buttons
+      elSpawn.onclick = ()=> spawnPreview();
+      elDrop.onclick = ()=> dropBlock();
+      elUndo.onclick = ()=> undo();
+      elReset.onclick = ()=> resetWorld();
+      elCollapse.onclick = ()=> doCollapse();
+      elAngle.oninput = ()=> spawnPreview();
+      elShape.onchange = ()=> spawnPreview();
+      elGoal.onchange = ()=> updateGoalLine();
+      elWind.oninput = ()=> engine.world.gravity.x = +elWind.value || 0;
+      elTimescale.oninput = ()=> engine.timing.timeScale = +elTimescale.value || 1;
+
+      // Auto-drop
+      function updateAuto(){
+        if (state.autoTimer){ clearInterval(state.autoTimer); state.autoTimer=null; }
+        if (elAuto.checked){
+          const delay = Math.max(300, (+elAutoDelay.value || 1.2)*1000);
+          state.autoTimer = setInterval(()=>{
+            spawnPreview();
+            setTimeout(dropBlock, 90);
+          }, delay);
+        }
+      }
+      elAuto.onchange = updateAuto;
+      elAutoDelay.onchange = updateAuto;
+
+      // Resize handling
+      function resize(){
+        const w = wrap.clientWidth, h = wrap.clientHeight;
+        render.canvas.width = w * render.options.pixelRatio;
+        render.canvas.height = h * render.options.pixelRatio;
+        render.canvas.style.width = w + 'px';
+        render.canvas.style.height = h + 'px';
+        render.options.width = w;
+        render.options.height = h;
+        makeBounds(); makePlatform(); updateGoalLine(); spawnPreview();
+      }
+      window.addEventListener('resize', resize);
+
+      // Add platform and bounds, start engine
+      Render.run(render);
+      Runner.run(runner, engine);
+      makeBounds(); makePlatform(); updateGoalLine(); spawnPreview();
+
+      // Add platform after render (ensure in world)
+      World.add(world, platform);
+
+      // Keep platform visual (render-only) body? We used a real static body, OK.
+
+      // Ticker
+      Events.on(engine, 'afterUpdate', ()=>{
+        updateStats();
+      });
+
+      // Gentle camera glow via background shake on collapse handled by CSS.
+
+      // Safety: if CDN fails
+      if (!Engine || !World){ alert('Matter.js failed to load. Reopen with internet OR paste matter.min.js inline.'); }
+
+      // Initial gravity X from wind
+      engine.world.gravity.x = +elWind.value || 0;
+
+      // First layout
+      resize();
+    }
+  })();
+  </script>
+</body>
+</html>
